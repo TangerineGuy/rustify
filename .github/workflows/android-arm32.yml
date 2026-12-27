@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'android/bourdon-arm32'
+      - 'android/bourdon-flat-v2-arm32'
   workflow_dispatch:
 
 permissions:

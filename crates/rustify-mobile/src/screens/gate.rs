@@ -11,7 +11,7 @@ use crate::kit::*;
 fn button(ui: &mut Ui, a: Rect, label: &str, main: bool) -> bool {
     let (tapped, down) = tap(ui, label, a, label);
     let b = a.shrink(2.0 * down);
-    let fill = if main { WHITE } else { Color::white(0.13) };
+    let fill = if main { ACCENT } else { SURFACE_PRESSED };
     ui.painter().fill(b, Corner::Capsule, fill);
     let color = if main { INK } else { WHITE };
     centered(ui, b, label, 16.0, Weight::Semibold, color);

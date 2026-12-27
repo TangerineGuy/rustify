@@ -34,7 +34,6 @@ impl Rustify {
                 padded_row(ui, 64.0),
             )
         };
-        ui.painter().shadow(art, 18.0, 30.0, Color::black(0.45));
         self.art.paint(ui, art, n, 18.0);
 
         text(ui, name_at, library.name(n), 26.0, Weight::Bold, WHITE);
@@ -176,11 +175,10 @@ impl Rustify {
             ui.space(16.0);
             (art, padded_row(ui, 34.0), padded_row(ui, 22.0), padded_row(ui, 64.0))
         };
-        ui.painter().shadow(art_rect, 18.0, 30.0, Color::black(0.45));
         if let Some(id) = self.spotify_detail_cover {
             ui.painter().image(art_rect, 18.0, id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
         } else {
-            let c = page.color.map_or(Color::white(0.10), |hex| Color::hex(hex));
+            let c = page.color.map_or(SURFACE_PRESSED, |hex| Color::hex(hex));
             ui.painter().fill(art_rect, 18.0, c);
         }
 
@@ -238,11 +236,10 @@ impl Rustify {
             ui.space(16.0);
             (art, padded_row(ui, 34.0), padded_row(ui, 22.0), padded_row(ui, 64.0))
         };
-        ui.painter().shadow(art_rect, 18.0, 30.0, Color::black(0.45));
         if let Some(id) = self.spotify_detail_cover {
             ui.painter().image(art_rect, 18.0, id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
         } else {
-            let c = page.color.map_or(Color::white(0.10), |hex| Color::hex(hex));
+            let c = page.color.map_or(SURFACE_PRESSED, |hex| Color::hex(hex));
             ui.painter().fill(art_rect, 18.0, c);
         }
 
@@ -292,7 +289,7 @@ impl Rustify {
         if let Some(id) = self.spotify_detail_cover {
             ui.painter().image(art, Corner::Capsule, id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
         } else {
-            let c = page.color.map_or(Color::white(0.10), |hex| Color::hex(hex));
+            let c = page.color.map_or(SURFACE_PRESSED, |hex| Color::hex(hex));
             ui.painter().fill(art, Corner::Capsule, c);
         }
         ui.space(16.0);
@@ -389,7 +386,7 @@ impl Rustify {
         if let Some(id) = card.art.pick(640).and_then(|url| self.art_cache.get(&url)) {
             ui.painter().image(art_rect, radius, id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
         } else {
-            let c = card.color.map_or(Color::white(0.10), |hex| Color::hex(hex));
+            let c = card.color.map_or(SURFACE_PRESSED, |hex| Color::hex(hex));
             ui.painter().fill(art_rect, radius, c);
         }
         text(ui, sub(a, 2.0, w + 7.0, w - 4.0, 21.0), &card.title, 14.5, Weight::Semibold, WHITE);
@@ -407,7 +404,7 @@ impl Rustify {
         }
         let (tapped, down) = tap(ui, ("sp-track", at), a, &track.title);
         if down > 0.01 {
-            ui.painter().fill(a.shrink2(vec2(8.0, 2.0)), 14.0, Color::white(0.08 * down));
+            ui.painter().fill(a.shrink2(vec2(8.0, 2.0)), 14.0, SURFACE_PRESSED);
         }
         let x = if is_album {
             let num = format!("{}", at + 1);
@@ -420,7 +417,7 @@ impl Rustify {
             } else if let Some(id) = self.spotify_detail_cover {
                 ui.painter().image(art, 8.0, id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
             } else {
-                ui.painter().fill(art, 8.0, Color::white(0.10));
+                ui.painter().fill(art, 8.0, SURFACE_PRESSED);
             }
             PAD + 58.0
         };

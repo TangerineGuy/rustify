@@ -110,8 +110,7 @@ impl Rustify {
         let ui = &mut ui;
         ui.spacing = 0.0;
         ui.painter()
-            .fill(full.expand2(vec2(2.0, 0.0)), 0.0, Color::hex(0x100e1c));
-        self.art.paint_wall(&mut ui.painter(), full, album, 1.0);
+            .fill(full.expand2(vec2(2.0, 0.0)), 0.0, INK);
 
         let a = Rect {
             min: full.min + vec2(self.insets.left, self.insets.top),
@@ -139,7 +138,6 @@ impl Rustify {
                 .ctx
                 .animate_bool(id.with("rest"), !self.playback.playing, Tuning::SMOOTH);
             let art = places.cover.shrink(10.0 * rest);
-            ui.painter().shadow(art, 22.0, 34.0, Color::black(0.5));
             self.art.paint(ui, art, album, 22.0);
         }
         self.controls(ui, places.controls, t);
@@ -270,7 +268,7 @@ impl Rustify {
         ui.glass(ui.make_id("sheet-glass"), sheet, 28.0, material, false);
 
         let bar = Rect::from_center_size(vec2(sheet.center().x, top + 14.0), vec2(40.0, 4.0));
-        ui.painter().fill(bar, Corner::Capsule, Color::white(0.35));
+        ui.painter().fill(bar, Corner::Capsule, MUTED);
 
         let a = Rect {
             min: vec2(screen.min.x + self.insets.left, top),
@@ -318,7 +316,7 @@ impl Rustify {
                         ui.painter().fill(
                             a.shrink2(vec2(12.0, 3.0)),
                             16.0,
-                            Color::white(0.07 * down),
+                            ELEVATED,
                         );
                     }
                     let on = output == chosen;
@@ -348,7 +346,7 @@ impl Rustify {
                     ui.painter().fill(
                         sub(a, PAD, 8.0, a.width() - 2.0 * PAD, 1.0),
                         0.0,
-                        Color::white(0.1),
+                        ELEVATED,
                     );
                     text(
                         ui,
@@ -561,7 +559,7 @@ impl Rustify {
         let line = rect(a.min.x, a.center().y - h * 0.5, a.width(), h);
         let knob = vec2(a.min.x + a.width() * done, a.center().y);
         let mut p = ui.painter();
-        p.fill(line, Corner::Capsule, Color::white(0.2));
+        p.fill(line, Corner::Capsule, ELEVATED);
         p.fill(
             sub(line, 0.0, 0.0, line.width() * done, h),
             Corner::Capsule,
@@ -640,7 +638,6 @@ impl Rustify {
         ui.in_rect("queue", list, |ui| {
             ScrollArea::new()
                 .height(list.height())
-                .fade(20.0, 30.0)
                 .show(ui, |ui| {
                     ui.spacing = 0.0;
                     if next.is_empty() {
@@ -659,7 +656,7 @@ impl Rustify {
                             ui.painter().fill(
                                 a.shrink2(vec2(8.0, 2.0)),
                                 14.0,
-                                Color::white(0.1 * down),
+                                SURFACE_PRESSED,
                             );
                         }
                         self.art
@@ -753,7 +750,6 @@ impl Rustify {
         ScrollArea::new()
             .id("lyrics-lines")
             .height(b.height())
-            .fade(20.0, 20.0)
             .show(ui, |ui| {
                 ui.spacing = 0.0;
                 ui.space(lead);

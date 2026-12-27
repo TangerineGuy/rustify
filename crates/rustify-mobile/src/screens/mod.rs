@@ -85,9 +85,7 @@ impl Rustify {
         let id = Id::new("notice");
         let layer = ctx.layer(id, Order::Toast);
         let mut ui = Ui::new(ctx, layer, id, a);
-        ui.painter()
-            .shadow(a, Corner::Capsule, 18.0, Color::black(0.5));
-        ui.painter().fill(a, Corner::Capsule, Color::hex(0x3a3158));
+        ui.painter().fill(a, Corner::Capsule, ELEVATED);
         let line = a.shrink2(vec2(16.0, 0.0));
         centered(&mut ui, line, &notice, 14.0, Weight::Semibold, WHITE);
     }
@@ -100,7 +98,7 @@ impl Rustify {
             self.like_toast_at = None;
             return;
         }
-        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
         let enter = (age / 0.25).min(1.0);
         let exit = ((duration - age) / 0.3).min(1.0);
         let alpha = enter * exit;
@@ -117,18 +115,12 @@ impl Rustify {
         let id = Id::new("like-toast");
         let layer = ctx.layer(id, Order::Toast);
         let mut ui = Ui::new(ctx, layer, id, a);
-        ui.painter()
-            .shadow(a, Corner::Capsule, 14.0, Color::black(0.4 * alpha));
-        let bg = if liked {
-            Color::rgba(0.22, 0.09, 0.30, alpha)
-        } else {
-            Color::rgba(0.18, 0.16, 0.22, alpha)
-        };
-        ui.painter().fill(a, Corner::Capsule, bg);
+        let bg = if liked { ELEVATED } else { SURFACE_PRESSED };
+        ui.painter().fill(a, Corner::Capsule, bg.fade(alpha));
         let heart_color = if liked {
-            Color::rgba(0.96, 0.33, 0.56, alpha)
+            ACCENT.fade(alpha)
         } else {
-            Color::rgba(0.6, 0.6, 0.6, alpha)
+            MUTED.fade(alpha)
         };
         let icon_x = a.min.x + 18.0;
         let icon_y = a.center().y;
@@ -172,7 +164,6 @@ impl Rustify {
             let gone = ((scroll_position(ui, "scroll").y - from) / 60.0).clamp(0.0, 1.0);
             ScrollArea::new()
                 .insets(top, bottom)
-                .fade(top + 14.0, 110.0)
                 .show(ui, |ui| {
                     ui.spacing = 0.0;
                     match (page, tab) {
@@ -184,23 +175,7 @@ impl Rustify {
                         (None, Tab::Settings) => self.settings_screen(ui),
                     }
                 });
-            // Night under the floating bars and the status bar, so that what scrolls past does
-            // not fight with them.
-            let night = Color::hex(0x090911);
-            let down = vec2(0.0, 1.0);
-            let under = Rect {
-                min: vec2(screen.min.x, screen.max.y - bottom - 12.0),
-                max: screen.max,
-            };
-            ui.painter()
-                .gradient(under, 0.0, night.fade(0.0), night.fade(0.9), down);
-            let over = Rect {
-                min: screen.min,
-                max: vec2(screen.max.x, screen.min.y + top + 16.0),
-            };
-            ui.painter()
-                .gradient(over, 0.0, night.fade(0.85), night.fade(0.0), down);
-            // Then a bar with the name comes in behind the back button, so that rows pass under it.
+            // Solid background behind the status bar and sticky detail header.
             let detail_name: Option<String> = if self.spotify_detail.is_some() && gone > 0.0 {
                 match &self.spotify_detail {
                     Some(crate::SpotifyDetail::Album(p)) => Some(p.title.clone()),
@@ -219,13 +194,7 @@ impl Rustify {
                     min: screen.min,
                     max: vec2(screen.max.x, screen.min.y + top + 56.0),
                 };
-                ui.painter().fill(bar, 0.0, night.fade(0.96 * gone));
-                let soft = Rect {
-                    min: vec2(bar.min.x, bar.max.y),
-                    max: vec2(bar.max.x, bar.max.y + 18.0),
-                };
-                ui.painter()
-                    .gradient(soft, 0.0, night.fade(0.96 * gone), night.fade(0.0), down);
+                ui.painter().fill(bar, 0.0, INK);
                 let at = rect(
                     screen.min.x + 64.0,
                     screen.min.y + top + 6.0,
@@ -265,9 +234,9 @@ impl Rustify {
         let (tapped, down) = tap(ui, ("track", collection, t), a, &track.title);
         let on = self.playback.current() == Some(t);
         if on || down > 0.01 {
-            let k = if on { 0.10 } else { 0.0 } + 0.08 * down;
+            let fill = if down > 0.01 { SURFACE_PRESSED } else { SURFACE };
             ui.painter()
-                .fill(a.shrink2(vec2(8.0, 2.0)), 14.0, Color::white(k));
+                .fill(a.shrink2(vec2(8.0, 2.0)), 14.0, fill);
         }
         let art = sub(a, PAD, 8.0, 46.0, 46.0);
         self.art.paint(ui, art, self.art.of(t), 8.0);
@@ -329,7 +298,7 @@ impl Rustify {
         let (tapped, down) = tap(ui, ("collection", n), a, library.name(n));
         if down > 0.01 {
             ui.painter()
-                .fill(a.shrink2(vec2(8.0, 2.0)), 16.0, Color::white(0.09 * down));
+                .fill(a.shrink2(vec2(8.0, 2.0)), 16.0, SURFACE_PRESSED);
         }
         self.art.paint(ui, sub(a, PAD, 8.0, 60.0, 60.0), n, 10.0);
         let x = PAD + 74.0;

@@ -180,7 +180,7 @@ impl Rustify {
         if let Some(id) = top.art_url.as_ref().and_then(|url| self.art_cache.get(url)) {
             ui.painter().image(art_rect, corner, id, rect(0.0, 0.0, 1.0, 1.0), Color::WHITE);
         } else {
-            ui.painter().fill(art_rect, corner, Color::white(0.08));
+            ui.painter().fill(art_rect, corner, SURFACE_PRESSED);
             let icon = if top.round { Icon::User } else { Icon::Music };
             ui.painter().icon(art_rect.center(), 28.0, icon, MUTED);
         }
@@ -238,7 +238,7 @@ impl Rustify {
             let (tapped, down) = tap(ui, ("online", i), a, &title);
             if down > 0.01 {
                 ui.painter()
-                    .fill(a.shrink2(vec2(8.0, 2.0)), 14.0, Color::white(0.08 * down));
+                    .fill(a.shrink2(vec2(8.0, 2.0)), 14.0, SURFACE_PRESSED);
             }
             let x = if thumb.is_some() { PAD + 52.0 } else { PAD + 12.0 };
             if let Some(id) = thumb {
@@ -291,7 +291,7 @@ impl Rustify {
             let (tapped, down) = tap(ui, (tag, i), a, &card_title);
             if down > 0.01 {
                 ui.painter()
-                    .fill(a.shrink2(vec2(8.0, 2.0)), 14.0, Color::white(0.08 * down));
+                    .fill(a.shrink2(vec2(8.0, 2.0)), 14.0, SURFACE_PRESSED);
             }
             let art_size = 56.0;
             let corner = if round { art_size / 2.0 } else { 10.0 };
@@ -303,7 +303,7 @@ impl Rustify {
                     CardCategory::Artists => Icon::User,
                     _ => Icon::Music,
                 };
-                ui.painter().fill(art_rect, corner, Color::white(0.08));
+                ui.painter().fill(art_rect, corner, SURFACE_PRESSED);
                 ui.painter().icon(art_rect.center(), 22.0, icon, MUTED);
             }
             let x = PAD + art_size + 14.0;
@@ -369,7 +369,7 @@ impl Rustify {
             let (tapped, down) = tap(ui, ("recent", idx), a, &item.title);
             if down > 0.01 {
                 ui.painter()
-                    .fill(a.shrink2(vec2(8.0, 2.0)), 16.0, Color::white(0.09 * down));
+                    .fill(a.shrink2(vec2(8.0, 2.0)), 16.0, SURFACE_PRESSED);
             }
             let art_rect = sub(a, PAD, 8.0, 60.0, 60.0);
             let round = if item.kind == EntityKind::Artist {
@@ -390,7 +390,7 @@ impl Rustify {
                     EntityKind::Artist => Icon::User,
                     _ => Icon::Music,
                 };
-                ui.painter().fill(art_rect, round, Color::white(0.08));
+                ui.painter().fill(art_rect, round, SURFACE_PRESSED);
                 ui.painter().icon(art_rect.center(), 24.0, icon, MUTED);
             }
             let x = PAD + 74.0;
@@ -459,11 +459,9 @@ impl Rustify {
             let (tapped, down) = tap(ui, ("browse", i), b, &card.title);
             let color = Color::hex(card.color);
             let b = b.shrink(2.0 * down);
-            ui.painter()
-                .gradient(b, 18.0, color, color.lerp(INK, 0.6), vec2(0.6, 1.0));
+            ui.painter().fill(b, 18.0, color);
             if let Some(img_id) = card.art.pick(640).and_then(|url| self.art_cache.get(&url)) {
                 let art = Rect::from_min_size(b.max - vec2(62.0, 62.0), vec2(52.0, 52.0));
-                ui.painter().shadow(art, 8.0, 10.0, Color::black(0.35));
                 ui.painter().image(
                     art,
                     8.0,
@@ -504,12 +502,10 @@ impl Rustify {
             let (tapped, down) = tap(ui, ("genre", label), b, label);
             let color = Color::hex(color);
             let b = b.shrink(2.0 * down);
-            ui.painter()
-                .gradient(b, 18.0, color, color.lerp(INK, 0.6), vec2(0.6, 1.0));
+            ui.painter().fill(b, 18.0, color);
             // The cover of an album of this genre, in the corner.
             if let Some(n) = (0..6).find(|&n| genre(n) == label) {
                 let art = Rect::from_min_size(b.max - vec2(62.0, 62.0), vec2(52.0, 52.0));
-                ui.painter().shadow(art, 8.0, 10.0, Color::black(0.35));
                 self.art.paint(ui, art, n, 8.0);
             }
             text(

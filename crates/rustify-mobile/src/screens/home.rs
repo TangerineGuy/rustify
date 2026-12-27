@@ -163,7 +163,7 @@ impl Rustify {
             } else {
                 let c = card
                     .color
-                    .map_or(Color::white(0.15), |hex| Color::hex(hex));
+                    .map_or(SURFACE_PRESSED, |hex| Color::hex(hex));
                 if card.round {
                     ui.painter().fill(art_rect, Corner::Capsule, c);
                 } else {
@@ -231,7 +231,7 @@ impl Rustify {
         } else {
             let c = card
                 .color
-                .map_or(Color::white(0.10), |hex| Color::hex(hex));
+                .map_or(SURFACE_PRESSED, |hex| Color::hex(hex));
             ui.painter().fill(art_rect, radius, c);
         }
 
@@ -412,7 +412,7 @@ impl Rustify {
                 let btn = sub(inner, (inner.width() - 160.0) * 0.5, 74.0, 160.0, 32.0);
                 let (tapped, down) = tap(ui, "open-pair", btn, "Open browser");
                 let b = btn.shrink(2.0 * down);
-                ui.painter().fill(b, Corner::Capsule, Color::white(0.13));
+                ui.painter().fill(b, Corner::Capsule, SURFACE_PRESSED);
                 centered(ui, b, "Open browser", 13.0, Weight::Semibold, ACCENT);
                 if tapped {
                     if let Some(device) = &self.device {
@@ -438,7 +438,7 @@ impl Rustify {
                 let btn = sub(inner, inner.width() - 80.0, 12.0, 80.0, 40.0);
                 let (tapped, down) = tap(ui, "retry-btn", btn, "Retry");
                 let b = btn.shrink(2.0 * down);
-                ui.painter().fill(b, Corner::Capsule, Color::white(0.13));
+                ui.painter().fill(b, Corner::Capsule, SURFACE_PRESSED);
                 centered(ui, b, "Retry", 14.0, Weight::Semibold, WHITE);
                 if tapped {
                     if let Some(s) = &self.streaming {

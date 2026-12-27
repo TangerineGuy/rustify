@@ -124,8 +124,8 @@ impl Rustify {
         let (reset_tapped, reset_down) = tap(ui, "eq-reset", reset_area, reset_label);
         {
             let b = reset_area.shrink2(vec2(0.0, 3.0));
-            ui.painter().fill(b, Corner::Capsule, Color::white(0.10 + 0.08 * reset_down));
-            ui.painter().stroke(b, Corner::Capsule, 1.0, Color::white(0.12));
+            let fill = SURFACE_PRESSED.lerp(ELEVATED, reset_down.clamp(0.0, 1.0));
+            ui.painter().fill(b, Corner::Capsule, fill);
         }
         centered(ui, reset_area, reset_label, 14.0, Weight::Semibold, WHITE);
         if reset_tapped {
@@ -220,21 +220,18 @@ impl Rustify {
             p.fill(
                 rect(cx - rail * 0.5, mid_y - EQ_MAX_DB * scale, rail, 2.0 * EQ_MAX_DB * scale),
                 Corner::Capsule,
-                Color::white(0.08 + 0.09 * hot),
+                if hot > 0.01 { ELEVATED } else { SURFACE_PRESSED },
             );
             if floor > y {
-                p.gradient(
+                p.fill(
                     rect(cx - rail * 0.5, y, rail, floor - y),
                     Corner::Capsule,
                     tint.fade(dim),
-                    ACCENT.fade(0.42 * dim),
-                    vec2(0.0, 1.0),
                 );
             }
 
             let thumb_w = (dx * 0.68).min(26.0 + 4.0 * hot);
             let thumb = Rect::from_center_size(vec2(cx, y), vec2(thumb_w, 7.0 + 2.0 * hot));
-            p.shadow(thumb, Corner::Capsule, 4.0, Color::black(0.36 * dim));
             p.fill(thumb, Corner::Capsule, WHITE.fade(dim));
             drop(p);
 
@@ -357,7 +354,7 @@ impl Rustify {
                 );
             } else {
                 ui.painter()
-                    .fill(avatar_rect, Corner::Capsule, Color::white(0.1));
+                    .fill(avatar_rect, Corner::Capsule, SURFACE_PRESSED);
                 ui.painter()
                     .icon(avatar_rect.center(), 28.0, Icon::User, MUTED);
             }
@@ -397,7 +394,7 @@ impl Rustify {
         let (tapped, down) = tap(ui, "sign-out", sign_out_area, "Sign out");
         if down > 0.01 {
             ui.painter()
-                .fill(sign_out_area, 12.0, Color::white(0.08 * down));
+                .fill(sign_out_area, 12.0, SURFACE_PRESSED);
         }
         text(
             ui,

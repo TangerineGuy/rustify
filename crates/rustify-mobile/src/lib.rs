@@ -1366,10 +1366,27 @@ impl App for Rustify {
         ctx.theme.body_size = 16.0;
         ctx.theme.control_height = 48.0;
         ctx.theme.scroll_bars = false;
-        // The glass of the desktop app.
-        ctx.theme.thick.blur = 28.0;
-        ctx.theme.regular.blur = 21.0;
-        ctx.theme.glass_tint = 0.22;
+        // Flat Spotify-style surfaces: bypass backdrop capture, blur, refraction, and glass shadows.
+        ctx.theme.flat = Some(kit::SURFACE_PRESSED);
+        ctx.theme.reduce_transparency = true;
+        ctx.theme.glass_tint = 1.0;
+        for m in [
+            &mut ctx.theme.regular,
+            &mut ctx.theme.clear,
+            &mut ctx.theme.thick,
+            &mut ctx.theme.lens,
+            &mut ctx.theme.blob,
+            &mut ctx.theme.blob_labels,
+        ] {
+            m.blur = 0.0;
+            m.refraction = 0.0;
+            m.outer_refraction = 0.0;
+            m.inner_shadow = 0.0;
+            m.shadow = 0.0;
+            m.shadow_radius = 0.0;
+            m.shadow_y = 0.0;
+            m.shadow_tint = 0.0;
+        }
         let library = &self.playback.library;
         self.art.load(ctx, library.liked(), art::drawn(library));
     }

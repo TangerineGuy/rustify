@@ -211,7 +211,7 @@ impl Rustify {
                 let line = sub(a, 18.0, a.height() - 5.0, a.width() - 36.0, 2.0);
                 let done = self.playback.position / self.playback.duration().max(1.0);
                 let mut p = ui.painter();
-                p.fill(line, Corner::Capsule, Color::white(0.18));
+                p.fill(line, Corner::Capsule, ELEVATED);
                 p.fill(
                     sub(line, 0.0, 0.0, line.width() * done, 2.0),
                     Corner::Capsule,

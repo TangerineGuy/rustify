@@ -73,7 +73,7 @@ impl Rustify {
             let (tapped, down) = tap(ui, ("lib-item", idx), a, &item.name);
             if down > 0.01 {
                 ui.painter()
-                    .fill(a.shrink2(vec2(8.0, 2.0)), 16.0, Color::white(0.09 * down));
+                    .fill(a.shrink2(vec2(8.0, 2.0)), 16.0, SURFACE_PRESSED);
             }
 
             let art_rect = sub(a, PAD, 8.0, 60.0, 60.0);
@@ -85,7 +85,7 @@ impl Rustify {
                     LibraryKind::Artist => Icon::User,
                     _ => Icon::Music,
                 };
-                ui.painter().fill(art_rect, round, Color::white(0.08));
+                ui.painter().fill(art_rect, round, SURFACE_PRESSED);
                 ui.painter().icon(art_rect.center(), 24.0, placeholder_icon, MUTED);
             }
 

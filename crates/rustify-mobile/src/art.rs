@@ -1,4 +1,5 @@
-//! Covers drawn by code, and the blurred wallpaper each one casts behind the pages.
+//! Covers drawn by code and decoded from audio files. Background wallpapers are
+//! intentionally flat solid fills for mobile ARM32 performance.
 
 use std::path::Path;
 
@@ -7,9 +8,6 @@ use rust_glass::prelude::*;
 use crate::library::{Kind, Library, UNKNOWN_ALBUM};
 
 const COVER: usize = 384;
-const WALL: usize = 64;
-/// The brightest a wallpaper gets, from 0 to 1. Grey text stays readable over it.
-const WALL_LIGHT: f32 = 0.34;
 
 type Rgb = [f32; 3];
 
@@ -131,56 +129,6 @@ fn cover(n: usize, liked: bool) -> Vec<Rgb> {
     out
 }
 
-/// A cover averaged into a few cells, blurred, dimmed and given back some colour.
-fn wall(cover: &[Rgb]) -> Vec<u8> {
-    let cell = COVER / WALL;
-    let mut px: Vec<Rgb> = (0..WALL * WALL)
-        .map(|i| {
-            let (cx, cy) = (i % WALL, i / WALL);
-            let mut sum = [0.0; 3];
-            for y in 0..cell {
-                for x in 0..cell {
-                    let p = cover[(cy * cell + y) * COVER + cx * cell + x];
-                    (0..3).for_each(|k| sum[k] += p[k]);
-                }
-            }
-            sum.map(|v| v / (cell * cell) as f32)
-        })
-        .collect();
-    // Three box blurs come close to a Gaussian.
-    for _ in 0..3 {
-        for step in [1, WALL] {
-            let from = px.clone();
-            for (i, p) in px.iter_mut().enumerate() {
-                let (at, start) = if step == 1 {
-                    (i % WALL, i - i % WALL)
-                } else {
-                    (i / WALL, i % WALL)
-                };
-                let mut sum = [0.0; 3];
-                for d in 0..11 {
-                    let j = (at + d).saturating_sub(5).min(WALL - 1);
-                    (0..3).for_each(|k| sum[k] += from[start + j * step][k]);
-                }
-                *p = sum.map(|v| v / 11.0);
-            }
-        }
-    }
-    let luma = |p: &Rgb| 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
-    let max = px.iter().map(luma).fold(0.01, f32::max);
-    let dim = WALL_LIGHT / max;
-    // The violet of the desktop background, so that a cold cover still looks like Rustify.
-    let base = rgb(0x2b2348);
-    px.iter()
-        .flat_map(|p| {
-            let l = luma(p);
-            let vivid = p.map(|v| (l + (v - l) * 1.4) * dim.min(1.6));
-            let [r, g, b] = mix(vivid, base, 0.2);
-            [byte(r), byte(g), byte(b), 255]
-        })
-        .collect()
-}
-
 /// The largest side of an embedded cover that is read, so that one file cannot take all memory.
 const MAX_SIDE: u32 = 4096;
 
@@ -211,7 +159,6 @@ fn embedded(path: &std::path::Path) -> Option<Vec<Rgb>> {
 /// The pixels of one collection, ready to upload.
 pub struct Picture {
     cover: Vec<u8>,
-    wall: Vec<u8>,
 }
 
 fn picture(c: &[Rgb]) -> Picture {
@@ -220,7 +167,6 @@ fn picture(c: &[Rgb]) -> Picture {
             .iter()
             .flat_map(|p| [byte(p[0]), byte(p[1]), byte(p[2]), 255])
             .collect(),
-        wall: wall(c),
     }
 }
 
@@ -306,30 +252,22 @@ impl Picture {
 #[derive(Default)]
 pub struct Art {
     covers: Vec<ImageId>,
-    walls: Vec<ImageId>,
     /// The picture of Liked Songs, which gets a heart.
     liked: usize,
     tracks: Vec<usize>,
-    shown: Option<usize>,
-    before: Option<usize>,
-    since: f64,
 }
 
 impl Art {
     /// Uploads the pictures of a library, in place of those of the one before.
     pub fn load(&mut self, ctx: &mut Context, liked: usize, pictures: Pictures) {
-        for id in self.covers.drain(..).chain(self.walls.drain(..)) {
+        for id in self.covers.drain(..) {
             ctx.remove_image(id);
         }
-        self.shown = None;
-        self.before = None;
         self.liked = liked;
         self.tracks = pictures.tracks;
         for p in pictures.list {
             self.covers
                 .push(ctx.add_image(COVER as u32, COVER as u32, p.cover));
-            self.walls
-                .push(ctx.add_image(WALL as u32, WALL as u32, p.wall));
         }
     }
 
@@ -353,8 +291,6 @@ impl Art {
         for p in pictures {
             self.covers
                 .push(ctx.add_image(COVER as u32, COVER as u32, p.cover));
-            self.walls
-                .push(ctx.add_image(WALL as u32, WALL as u32, p.wall));
         }
         self.tracks.extend(new_track_arts);
     }
@@ -363,8 +299,6 @@ impl Art {
         let pic_index = self.covers.len();
         self.covers
             .push(ctx.add_image(COVER as u32, COVER as u32, pic.cover));
-        self.walls
-            .push(ctx.add_image(WALL as u32, WALL as u32, pic.wall));
         while self.tracks.len() <= track_index {
             self.tracks.push(0);
         }
@@ -381,40 +315,14 @@ impl Art {
         }
     }
 
-    /// Paints the wallpaper of collection `n` behind `area`, fading over from the last one.
-    pub fn wallpaper(&mut self, ctx: &mut Context, n: usize) {
-        if self.shown != Some(n) {
-            self.before = self.shown;
-            self.shown = Some(n);
-            self.since = ctx.time;
-        }
-        let t = match self.before {
-            Some(_) => ((ctx.time - self.since) * 2.2).clamp(0.0, 1.0) as f32,
-            None => 1.0,
-        };
-        if t < 1.0 {
-            ctx.request_repaint();
-        }
-        let area = ctx.screen.expand(64.0);
-        if let Some(old) = self.before.filter(|_| t < 1.0) {
-            self.paint_wall(&mut ctx.background(), area, old, 1.0);
-        }
-        self.paint_wall(&mut ctx.background(), area, n, t);
+    /// Paints a solid dark background instead of a blurred album-art wallpaper.
+    pub fn wallpaper(&mut self, ctx: &mut Context, _n: usize) {
+        let area = ctx.screen.expand(2.0);
+        ctx.background().fill(area, 0.0, crate::kit::INK);
     }
 
-    /// The wallpaper of `n`, stretched over `area`.
-    pub fn paint_wall(&self, p: &mut rust_glass::Painter, area: Rect, n: usize, alpha: f32) {
-        let Some(&id) = self.walls.get(n) else { return };
-        let uv = rect(0.06, 0.02, 0.88, 0.96);
-        p.image(area, 0.0, id, uv, Color::WHITE.fade(alpha));
-        // Darker towards the bottom, as on desktop.
-        let night = Color::hex(0x090911);
-        p.gradient(
-            area,
-            0.0,
-            night.fade(0.0),
-            night.fade(0.55 * alpha),
-            vec2(0.5, 1.0),
-        );
+    /// Solid background fill in place of the blurred wallpaper texture and gradient.
+    pub fn paint_wall(&self, p: &mut rust_glass::Painter, area: Rect, _n: usize, _alpha: f32) {
+        p.fill(area, 0.0, crate::kit::INK);
     }
 }
