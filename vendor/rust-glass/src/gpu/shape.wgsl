@@ -72,7 +72,7 @@ struct VOut {
     @location(4) @interpolate(flat) color2: vec4f,
     @location(5) @interpolate(flat) clip: vec4f,
     @location(6) @interpolate(flat) params: vec4f,   // radius.x, radius.y, stroke, soft
-    @location(7) @interpolate(flat) meta: vec4u,     // kind, mask, bitcast(power), shape index
+    @location(7) @interpolate(flat) info: vec4u,     // kind, mask, bitcast(power), shape index
     @location(8) @interpolate(flat) uv_xy: vec2f,
 };
 
@@ -100,7 +100,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     o.color2 = s.color2;
     o.clip = s.clip;
     o.params = vec4f(s.radius.x, s.radius.y, s.stroke, s.soft);
-    o.meta = vec4u(s.kind, s.mask, bitcast<u32>(s.power), ii);
+    o.info = vec4u(s.kind, s.mask, bitcast<u32>(s.power), ii);
     o.uv_xy = s.uv.xy;
     if (s.kind == IMAGE) {
         let sz = max(s.rect.zw - s.rect.xy, vec2f(1.0));
@@ -114,9 +114,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
     let p = in.p;
-    let kind = in.meta.x;
-    let mask = in.meta.y;
-    let power = bitcast<f32>(in.meta.z);
+    let kind = in.info.x;
+    let mask = in.info.y;
+    let power = bitcast<f32>(in.info.z);
     let radius = in.params.xy;
     let stroke = in.params.z;
     let soft = in.params.w;
@@ -153,7 +153,7 @@ fn fs(in: VOut) -> @location(0) vec4f {
     if (kind == NV12) {
         // The aligned Y plane is followed by interleaved CbCr at half resolution.
         // Clamp to visible texel centres so the driver padding cannot bleed in.
-        let s_uv = shapes[in.meta.w].uv;
+        let s_uv = shapes[in.info.w].uv;
         let dims = textureDimensions(image);
         let xy = clamp(in.t, vec2f(0.5), s_uv.zw - 0.5);
         // Full-range BT.709, matching the native video processor.
