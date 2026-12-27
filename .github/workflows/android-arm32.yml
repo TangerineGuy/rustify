@@ -1,0 +1,98 @@
+name: Rustify Mobile Android ARM32
+
+on:
+  push:
+    branches:
+      - 'android/bourdon-arm32'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm32:
+    name: Build mobile APK (armeabi-v7a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform, build tools and NDK
+        shell: bash
+        run: |
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Set up Rust 1.98.1 and ARM32 target
+        uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: armv7-linux-androideabi
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-ndk
+        shell: bash
+        run: cargo +1.98.1 install cargo-ndk --locked
+
+      - name: Build the Rust mobile library for ARM32
+        shell: bash
+        run: |
+          cargo +1.98.1 ndk \
+            -t armeabi-v7a \
+            -P 26 \
+            -o android/app/src/main/jniLibs \
+            build --locked --lib -p rustify-mobile --release
+
+      - name: Verify native library and include C++ runtime if needed
+        shell: bash
+        run: |
+          ABI_DIR="android/app/src/main/jniLibs/armeabi-v7a"
+          SO="$ABI_DIR/librustify_mobile.so"
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          test -s "$SO" || { echo "Missing ARM32 library: $SO"; exit 1; }
+          "$READELF" --needed-libs "$SO" | tee /tmp/rustify-needed-libs.txt
+          if grep -q 'libc++_shared.so' /tmp/rustify-needed-libs.txt; then
+            CPP_RUNTIME="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so"
+            test -s "$CPP_RUNTIME" || { echo "Missing NDK C++ runtime: $CPP_RUNTIME"; exit 1; }
+            cp "$CPP_RUNTIME" "$ABI_DIR/"
+          fi
+          file "$SO"
+          ls -lh "$ABI_DIR"
+
+      - name: Build Android debug APK
+        shell: bash
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew --no-daemon --console=plain assembleDebug
+
+      - name: Stage APK
+        shell: bash
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK" || { echo "APK was not produced: $APK"; exit 1; }
+          mkdir -p dist
+          cp "$APK" dist/Rustify-Mobile-arm32.apk
+          ls -lh dist/Rustify-Mobile-arm32.apk
+
+      - name: Upload ARM32 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustify-mobile-arm32
+          path: dist/Rustify-Mobile-arm32.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -20,7 +20,7 @@ param(
     [string]$Action = 'build',
 
     # Default: the ABI of the connected device, else x86_64.
-    [ValidateSet('x86_64', 'arm64-v8a')]
+    [ValidateSet('x86_64', 'arm64-v8a', 'armeabi-v7a')]
     [string]$Abi,
 
     # Needed only with several devices. Default: ANDROID_SERIAL.
@@ -134,15 +134,24 @@ function Get-DeviceAbi {
     $list = "$(& $adb -s $Device shell getprop ro.product.cpu.abilist)".Trim()
     if ($LASTEXITCODE -ne 0) { throw "Cannot read the ABI of $Device." }
     foreach ($candidate in $list -split ',') {
-        if ($candidate -in 'x86_64', 'arm64-v8a') { return $candidate }
+        if ($candidate -in 'x86_64', 'arm64-v8a', 'armeabi-v7a') { return $candidate }
     }
-    throw "$Device supports only '$list'; this script builds x86_64 and arm64-v8a."
+    throw "$Device supports only '$list'; this script builds x86_64, arm64-v8a and armeabi-v7a."
 }
 
 function Build-App {
     param([string]$TargetAbi)
     Initialize-BuildTools
-    $triple = @{ 'x86_64' = 'x86_64-linux-android'; 'arm64-v8a' = 'aarch64-linux-android' }[$TargetAbi]
+    $triple = @{
+    'x86_64' = 'x86_64-linux-android'
+    'arm64-v8a' = 'aarch64-linux-android'
+    'armeabi-v7a' = 'armv7-linux-androideabi'
+}[$TargetAbi]
+$ndkLibDir = @{
+    'x86_64' = 'x86_64-linux-android'
+    'arm64-v8a' = 'aarch64-linux-android'
+    'armeabi-v7a' = 'arm-linux-androideabi'
+}[$TargetAbi]
     if ($rustTargets -notcontains $triple) { throw "Run: rustup target add $triple --toolchain $Toolchain" }
 
     $cargoArgs = @("+$Toolchain", 'ndk', '-t', $TargetAbi, '-P', "$MinSdk", '-o', $jniLibs)
@@ -172,7 +181,7 @@ function Build-App {
     if ($LASTEXITCODE -ne 0) { throw 'llvm-readelf failed.' }
     if ("$needed" -match 'libc\+\+_shared\.so') {
         $sysroot = Join-Path $env:ANDROID_NDK_HOME 'toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/lib'
-        Copy-Item -LiteralPath (Join-Path $sysroot "$triple/libc++_shared.so") -Destination (Split-Path -Parent $so) -Force
+        Copy-Item -LiteralPath (Join-Path $sysroot "$ndkLibDir/libc++_shared.so") -Destination (Split-Path -Parent $so) -Force
     }
 
     Write-Host '== gradle assembleDebug'
