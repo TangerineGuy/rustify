@@ -31,38 +31,6 @@ const HALF: u32 = 6u;
 const NV12: u32 = 7u;
 const WAVES: u32 = 8u;
 
-// Same palette and resting curves as the software wallpaper. Only the
-// wave geometry and the position of the highlights change over time.
-fn waves(uv: vec2f, dark: f32, m: vec4f, pixel: vec2f) -> vec3f {
-    let a = mix(vec3f(228,246,255), vec3f(11,22,51), dark);
-    let b = mix(vec3f(202,192,255), vec3f(33,24,88), dark);
-    let c = mix(vec3f(100,155,255), vec3f(24,77,157), dark);
-    let d = mix(vec3f(236,255,255), vec3f(113,217,255), dark);
-    let e = mix(vec3f(131,117,248), vec3f(117,93,250), dark);
-    let f = mix(vec3f(190,234,255), vec3f(8,15,40), dark);
-    let x = uv.x - 0.5;
-    let t = vec4f(0,1,2,3);
-    let glow = (uv - vec2f(0.12 + 0.065*m.y, 0.52 + 0.045*m.w)) * vec2f(3., 2.44949);
-    var col = mix(mix(a, b, dot(uv,vec2f(0.68,0.32))), c, exp(-dot(glow,glow))*0.9);
-    let bend = sin(x*4.6 + t*1.6 + m*0.25);
-    let v = uv.y - (0.34 + 0.15*t + bend*(0.13 + 0.012*m.wxyz)
-        - x*(0.16 + t*0.04) + 0.013*m.zwxy);
-    let light = 0.5 + 0.5*cos(x*6.0 + t*2.0 + m.yzwx*0.56);
-    let shine = light*light;
-    let edge = array<vec3f,4>(d,d,e,d);
-    let base = array<vec3f,4>(c,e,f,c);
-    let rim = exp(-abs(v)*45.) * (0.08 + 0.32*shine);
-    let silk = exp(-max(v,vec4f(0.))*9.) * (0.12 + 0.5*shine);
-    let cover = clamp(v*G.size.y + 0.5, vec4f(0.), vec4f(1.)) * (0.26 + 0.15*t);
-    for (var i = 0; i < 4; i++) {
-        col = mix(col, mix(base[i], edge[i], silk[i]), cover[i]);
-        col = mix(col, edge[i], rim[i]);
-    }
-    // Screen-space dither keeps long gradients smooth without temporal noise.
-    let noise = fract(52.982 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) - 0.5;
-    return (col + noise) / 255.;
-}
-
 struct VOut {
     @builtin(position) pos: vec4f,
     @location(0) p: vec2f,
@@ -146,24 +114,6 @@ fn fs(in: VOut) -> @location(0) vec4f {
     let center = (s_rect.xy + s_rect.zw) * 0.5;
     let half = (s_rect.zw - s_rect.xy) * 0.5;
 
-    if (kind == WAVES) {
-        let rgb = waves(in.t, color.r, in.color2, p);
-        return vec4f(rgb, 1.) * color.a * clip_coverage(clip, p) * mask_coverage(mask, p);
-    }
-    if (kind == NV12) {
-        // The aligned Y plane is followed by interleaved CbCr at half resolution.
-        // Clamp to visible texel centres so the driver padding cannot bleed in.
-        let s_uv = shapes[in.info.w].uv;
-        let dims = textureDimensions(image);
-        let xy = clamp(in.t, vec2f(0.5), s_uv.zw - 0.5);
-        // Full-range BT.709, matching the native video processor.
-        let y = textureSampleLevel(image, samp, xy / vec2f(dims), 0.0).r;
-        let uv = vec2i(i32(xy.x * 0.5)*2, i32(dims.y / 3u * 2u) + i32(xy.y * 0.5));
-        let u = textureLoad(image, uv, 0).r - 128.0/255.0;
-        let v = textureLoad(image, uv + vec2i(1,0), 0).r - 128.0/255.0;
-        let rgb = clamp(vec3f(y + 1.5748*v, y - 0.187324*u - 0.468124*v, y + 1.8556*u), vec3f(0.), vec3f(1.));
-        return vec4f(rgb, 1.) * color.a * clip_coverage(clip, p) * mask_coverage(mask, p);
-    }
     if (kind == HALF) {
         let t = textureSampleLevel(image, samp, in.t, 0.0);
         return t * clip_coverage(clip, p) * mask_coverage(mask, p);
