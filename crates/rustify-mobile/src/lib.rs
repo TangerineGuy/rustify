@@ -1391,7 +1391,7 @@ impl App for Rustify {
         self.art.load(ctx, library.liked(), art::drawn(library));
     }
 
-    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+    fn update(&mut self, ctx: &mut Context, info: &FrameInfo) {
         #[cfg(target_os = "android")]
         {
             let a = ctx.safe_area();
@@ -1417,6 +1417,7 @@ impl App for Rustify {
         self.sync_sound();
         self.show_notice(ctx);
         self.show_like_toast(ctx);
+        self.show_perf_hud(ctx, info);
         if self.playback.playing {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
@@ -1465,6 +1466,32 @@ impl App for Rustify {
 
     fn minimized_update(&mut self) {
         self.sync_sound();
+    }
+}
+
+impl Rustify {
+    fn show_perf_hud(&self, ctx: &mut Context, info: &FrameInfo) {
+        let fps = if info.interval_ms > 0.1 {
+            1000.0 / info.interval_ms
+        } else {
+            0.0
+        };
+        let gpu = info
+            .gpu
+            .gpu_ms_last
+            .map_or_else(|| "-".to_owned(), |ms| format!("{ms:.1}"));
+        let adapter: String = ctx.graphics.chars().take(30).collect();
+        let line = format!(
+            "{fps:.0}fps | ui {:.1} enc {:.1} gpu {gpu} | {}sh | {adapter}",
+            info.ui_ms, info.encode_ms, info.gpu.shapes
+        );
+        let w = (ctx.screen.width() - 16.0).max(120.0);
+        let a = rect(ctx.screen.min.x + 8.0, self.insets.top + 2.0, w, 18.0);
+        let id = Id::new("perf-hud");
+        let layer = ctx.layer(id, rust_glass::context::Order::Toast);
+        let mut ui = Ui::new(ctx, layer, id, a);
+        ui.painter().fill(a, 4.0, Color::black(0.72));
+        kit::centered(&mut ui, a, &line, 10.0, Weight::Medium, kit::ACCENT);
     }
 }
 
