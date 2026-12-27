@@ -374,12 +374,8 @@ impl Rustify {
     }
 
     fn refresh_all_images(&mut self, ctx: &mut Context) {
-        let cached = self.art_cache.len();
-
-        if cached > 0 {
-            // GPU textures invalidated by Android suspend — re-upload from memory.
-            self.art_cache.reupload(ctx);
-        }
+        // Re-decode/upload cached cover art on a background thread so resume is instant.
+        self.art_cache.reupload(ctx);
 
         if let Some(id) = self.spotify_detail_cover { ctx.remove_image(id); }
         self.spotify_detail_cover = None;

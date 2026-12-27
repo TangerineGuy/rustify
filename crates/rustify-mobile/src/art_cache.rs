@@ -191,31 +191,42 @@ impl ArtCache {
         got
     }
 
-    /// Re-upload all cached images to the GPU from in-memory bytes.
-    /// Used after Android suspend/resume when GPU textures are invalidated.
+    /// Re-upload all cached images to the GPU asynchronously from in-memory bytes.
+    /// Used after Android suspend/resume so the UI renders immediately instead of
+    /// freezing on a black screen while decoding every JPEG on the main thread.
     pub fn reupload(&mut self, ctx: &mut Context) {
-        let mut new_entries = HashMap::with_capacity(self.entries.len());
-        let mut ok = 0u32;
-        let mut fail = 0u32;
-        for (url, data) in &self.bytes {
-            if let Ok(img) = image::load_from_memory(data) {
-                let square = img
-                    .resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Triangle)
-                    .into_rgba8();
-                let id = ctx.add_image(SIDE, SIDE, square.into_raw());
-                new_entries.insert(url.clone(), id);
-                ok += 1;
-            } else {
-                fail += 1;
-            }
+        if self.bytes.is_empty() {
+            return;
         }
-        let new_ids: HashSet<u32> = new_entries.values().map(|id| id.0).collect();
         for (_, id) in self.entries.drain() {
-            if !new_ids.contains(&id.0) {
-                ctx.remove_image(id);
-            }
+            ctx.remove_image(id);
         }
-        self.entries = new_entries;
+        let items: Vec<(String, Vec<u8>)> = self
+            .bytes
+            .iter()
+            .filter(|(url, _)| !self.pending.contains(*url))
+            .map(|(url, raw)| (url.clone(), raw.clone()))
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        for (url, _) in &items {
+            self.pending.insert(url.clone());
+        }
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            for (url, raw) in items {
+                if let Ok(img) = image::load_from_memory(&raw) {
+                    let rgba = img
+                        .resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Triangle)
+                        .into_rgba8()
+                        .into_raw();
+                    let _ = tx.send(LoadResult::Ok(Decoded { url, rgba, raw }));
+                } else {
+                    let _ = tx.send(LoadResult::Failed(url));
+                }
+            }
+        });
     }
 
     pub fn clear(&mut self, ctx: &mut Context) {
