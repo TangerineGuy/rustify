@@ -87,14 +87,14 @@ pub(crate) fn run(android: AndroidApp) {
     if let Err(e) = rust_glass::run_android(
         android.clone(),
         crate::options(),
-        Window(app.clone(), android),
+        Window(app.clone(), android, None),
     ) {
         eprintln!("rustify: {e}");
     }
 }
 
 /// The window on the app, and the activity it is in: what `rust-glass` draws.
-struct Window(Arc<Mutex<Rustify>>, AndroidApp);
+struct Window(Arc<Mutex<Rustify>>, AndroidApp, Option<Instant>);
 
 impl App for Window {
     fn host_window(&mut self, window: Arc<winit::window::Window>) {
@@ -116,7 +116,14 @@ impl App for Window {
 
     fn update(&mut self, ctx: &mut Context, frame: &FrameInfo) {
         lock(&self.0).update(ctx, frame);
-        send(None);
+        let now = Instant::now();
+        if self
+            .2
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(200))
+        {
+            self.2 = Some(now);
+            send(None);
+        }
     }
 
     // The event loop has to end with its activity, whose teardown waits for that.

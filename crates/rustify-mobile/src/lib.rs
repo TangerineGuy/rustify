@@ -1474,7 +1474,7 @@ pub fn options() -> Options {
         title: "Rustify mobile preview".into(),
         size: (412.0, 915.0),
         min_size: (320.0, 360.0),
-        vsync: false,
+        vsync: true,
         ..Default::default()
     }
 }

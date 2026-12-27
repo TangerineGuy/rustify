@@ -4,7 +4,13 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use rust_glass::prelude::*;
 
-const SIDE: u32 = 300;
+const SIDE: u32 = 192;
+const UPLOADS_PER_FRAME: usize = 4;
+
+enum LoadResult {
+    Ok(Decoded),
+    Failed(String),
+}
 
 struct Decoded {
     url: String,
@@ -16,8 +22,8 @@ pub(crate) struct ArtCache {
     entries: HashMap<String, ImageId>,
     pending: HashSet<String>,
     bytes: HashMap<String, Vec<u8>>,
-    tx: Sender<Decoded>,
-    rx: Receiver<Decoded>,
+    tx: Sender<LoadResult>,
+    rx: Receiver<LoadResult>,
 }
 
 impl ArtCache {
@@ -73,7 +79,7 @@ impl ArtCache {
         }
         let chunks: Vec<Vec<String>> = {
             let n = needed.len();
-            let t = 8.min(n);
+            let t = 2.min(n);
             let chunk_size = (n + t - 1) / t;
             needed.chunks(chunk_size).map(|c| c.to_vec()).collect()
         };
@@ -91,7 +97,9 @@ impl ArtCache {
                     if let Some(raw) = cache_file.as_ref().and_then(|f| std::fs::read(f).ok()) {
                         if let Ok(img) = image::load_from_memory(&raw) {
                             let rgba = img.resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Triangle).into_rgba8().into_raw();
-                            let _ = tx.send(Decoded { url, rgba, raw });
+                            let _ = tx.send(LoadResult::Ok(Decoded { url, rgba, raw }));
+                        } else {
+                            let _ = tx.send(LoadResult::Failed(url));
                         }
                     } else {
                         let _ = net_tx.send(url);
@@ -110,7 +118,7 @@ impl ArtCache {
                 .build()
                 .unwrap();
             rt.block_on(async {
-                let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(12));
+                let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
                 let mut tasks = Vec::with_capacity(need_network.len());
                 for url in need_network {
                     let tx = tx_net.clone();
@@ -120,17 +128,25 @@ impl ArtCache {
                         let _permit = sem.acquire().await;
                         let cache_file =
                             cache_dir.as_ref().map(|d| d.join(super::img_cache_key(&url)));
-                        if let Ok(resp_bytes) = async {
-                            let resp = reqwest::get(&url).await?;
-                            resp.bytes().await
-                        }.await {
-                            let raw = resp_bytes.to_vec();
-                            if let Some(f) = &cache_file {
-                                let _ = std::fs::write(f, &raw);
+                        let downloaded = match reqwest::get(&url).await {
+                            Ok(resp) => resp.bytes().await,
+                            Err(e) => Err(e),
+                        };
+                        match downloaded {
+                            Ok(resp_bytes) => {
+                                let raw = resp_bytes.to_vec();
+                                if let Some(f) = &cache_file {
+                                    let _ = std::fs::write(f, &raw);
+                                }
+                                if let Ok(img) = image::load_from_memory(&raw) {
+                                    let rgba = img.resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Triangle).into_rgba8().into_raw();
+                                    let _ = tx.send(LoadResult::Ok(Decoded { url, rgba, raw }));
+                                } else {
+                                    let _ = tx.send(LoadResult::Failed(url));
+                                }
                             }
-                            if let Ok(img) = image::load_from_memory(&raw) {
-                                let rgba = img.resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Triangle).into_rgba8().into_raw();
-                                let _ = tx.send(Decoded { url, rgba, raw });
+                            Err(_) => {
+                                let _ = tx.send(LoadResult::Failed(url));
                             }
                         }
                     }));
@@ -144,22 +160,33 @@ impl ArtCache {
 
     pub fn poll(&mut self, ctx: &mut Context) -> bool {
         let mut got = false;
-        let mut count = 0u32;
+        let mut uploaded = 0usize;
+        let mut more = false;
         loop {
+            if uploaded >= UPLOADS_PER_FRAME {
+                more = true;
+                break;
+            }
             match self.rx.try_recv() {
-                Ok(d) => {
+                Ok(LoadResult::Ok(d)) => {
                     self.pending.remove(&d.url);
                     let id = ctx.add_image(SIDE, SIDE, d.rgba);
                     self.entries.insert(d.url.clone(), id);
                     self.bytes.insert(d.url, d.raw);
                     got = true;
-                    count += 1;
+                    uploaded += 1;
+                }
+                Ok(LoadResult::Failed(url)) => {
+                    self.pending.remove(&url);
                 }
                 Err(_) => break,
             }
         }
         if got {
             ctx.request_relayout();
+        }
+        if more {
+            ctx.request_repaint();
         }
         got
     }
