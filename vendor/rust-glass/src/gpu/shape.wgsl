@@ -67,7 +67,13 @@ struct VOut {
     @builtin(position) pos: vec4f,
     @location(0) p: vec2f,
     @location(1) t: vec2f,
-    @location(2) @interpolate(flat) i: u32,
+    @location(2) @interpolate(flat) rect: vec4f,
+    @location(3) @interpolate(flat) color: vec4f,
+    @location(4) @interpolate(flat) color2: vec4f,
+    @location(5) @interpolate(flat) clip: vec4f,
+    @location(6) @interpolate(flat) params: vec4f,   // radius.x, radius.y, stroke, soft
+    @location(7) @interpolate(flat) meta: vec4u,     // kind, mask, bitcast(power), shape index
+    @location(8) @interpolate(flat) uv_xy: vec2f,
 };
 
 @vertex
@@ -89,99 +95,125 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     o.p = mix(lo, hi, c);
     o.t = mix(s.uv.xy, s.uv.zw, c);
     o.pos = to_ndc(o.p);
-    o.i = ii;
+    o.rect = s.rect;
+    o.color = s.color;
+    o.color2 = s.color2;
+    o.clip = s.clip;
+    o.params = vec4f(s.radius.x, s.radius.y, s.stroke, s.soft);
+    o.meta = vec4u(s.kind, s.mask, bitcast<u32>(s.power), ii);
+    o.uv_xy = s.uv.xy;
+    if (s.kind == IMAGE) {
+        let sz = max(s.rect.zw - s.rect.xy, vec2f(1.0));
+        let texels = abs(s.uv.zw - s.uv.xy) * vec2f(textureDimensions(image));
+        let ratio = texels / sz;
+        o.uv_xy.x = max(log2(max(max(ratio.x, ratio.y), 0.001)), 0.0);
+    }
     return o;
 }
 
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
-    let s = shapes[in.i];
     let p = in.p;
+    let kind = in.meta.x;
+    let mask = in.meta.y;
+    let power = bitcast<f32>(in.meta.z);
+    let radius = in.params.xy;
+    let stroke = in.params.z;
+    let soft = in.params.w;
+    let s_rect = in.rect;
+    let clip = in.clip;
     var cov = 1.0;
-    var color = s.color;
-    let center = (s.rect.xy + s.rect.zw) * 0.5;
-    let half = (s.rect.zw - s.rect.xy) * 0.5;
+    var color = in.color;
 
-    if (s.kind == WAVES) {
-        let rgb = waves(in.t, s.color.r, s.color2, p);
-        return vec4f(rgb, 1.) * s.color.a * clip_coverage(s.clip, p) * mask_coverage(s.mask, p);
+    if (kind == GLYPH) {
+        cov = textureSampleLevel(glyphs, samp, in.t, 0.0).r;
+        if (radius.y > 0.0) {
+            let edge = radius.x;
+            let amount = smoothstep(edge - radius.y, edge + radius.y, p.x);
+            color = mix(in.color2, color, amount);
+        }
+        let a = color.a * cov * clip_coverage(clip, p) * mask_coverage(mask, p);
+        return vec4f(color.rgb * a, a);
     }
-    if (s.kind == NV12) {
+
+    if (kind == SPRITE) {
+        let t = textureSampleLevel(sprites, samp, in.t, 0.0);
+        color = vec4f(t.rgb / max(t.a, 1e-4), t.a * color.a);
+        let a = color.a * clip_coverage(clip, p) * mask_coverage(mask, p);
+        return vec4f(color.rgb * a, a);
+    }
+
+    let center = (s_rect.xy + s_rect.zw) * 0.5;
+    let half = (s_rect.zw - s_rect.xy) * 0.5;
+
+    if (kind == WAVES) {
+        let rgb = waves(in.t, color.r, in.color2, p);
+        return vec4f(rgb, 1.) * color.a * clip_coverage(clip, p) * mask_coverage(mask, p);
+    }
+    if (kind == NV12) {
         // The aligned Y plane is followed by interleaved CbCr at half resolution.
         // Clamp to visible texel centres so the driver padding cannot bleed in.
+        let s_uv = shapes[in.meta.w].uv;
         let dims = textureDimensions(image);
-        let xy = clamp(in.t, vec2f(0.5), s.uv.zw - 0.5);
+        let xy = clamp(in.t, vec2f(0.5), s_uv.zw - 0.5);
         // Full-range BT.709, matching the native video processor.
         let y = textureSampleLevel(image, samp, xy / vec2f(dims), 0.0).r;
         let uv = vec2i(i32(xy.x * 0.5)*2, i32(dims.y / 3u * 2u) + i32(xy.y * 0.5));
         let u = textureLoad(image, uv, 0).r - 128.0/255.0;
         let v = textureLoad(image, uv + vec2i(1,0), 0).r - 128.0/255.0;
         let rgb = clamp(vec3f(y + 1.5748*v, y - 0.187324*u - 0.468124*v, y + 1.8556*u), vec3f(0.), vec3f(1.));
-        return vec4f(rgb, 1.) * s.color.a * clip_coverage(s.clip, p) * mask_coverage(s.mask, p);
+        return vec4f(rgb, 1.) * color.a * clip_coverage(clip, p) * mask_coverage(mask, p);
     }
-    if (s.kind == HALF) {
+    if (kind == HALF) {
         let t = textureSampleLevel(image, samp, in.t, 0.0);
-        return t * clip_coverage(s.clip, p) * mask_coverage(s.mask, p);
+        return t * clip_coverage(clip, p) * mask_coverage(mask, p);
     }
-    if (s.kind == GLYPH) {
-        cov = textureSampleLevel(glyphs, samp, in.t, 0.0).r;
-        if (s.radius.y > 0.0) {
-            let edge = s.radius.x;
-            let amount = smoothstep(edge - s.radius.y, edge + s.radius.y, p.x);
-            color = mix(s.color2, s.color, amount);
-        }
-    } else if (s.kind == SPRITE) {
-        let t = textureSampleLevel(sprites, samp, in.t, 0.0);
-        color = vec4f(t.rgb / max(t.a, 1e-4), t.a * s.color.a);
-    } else if (s.kind == LINE) {
-        let a = s.rect.xy;
-        let ab = s.rect.zw - a;
+    if (kind == LINE) {
+        let a = s_rect.xy;
+        let ab = s_rect.zw - a;
         let h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-5), 0.0, 1.0);
-        let d = length(p - a - ab * h) - s.stroke;
+        let d = length(p - a - ab * h) - stroke;
         cov = edge_aa(d);
-    } else if (s.kind == ARC) {
+    } else if (kind == ARC) {
         // radius.x = start angle, radius.y = sweep, round caps
         let q = p - center;
-        let rr = min(half.x, half.y) - s.stroke;
-        var ang = atan2(q.y, q.x) - s.radius.x;
+        let rr = min(half.x, half.y) - stroke;
+        var ang = atan2(q.y, q.x) - radius.x;
         ang = ang - floor(ang / 6.2831853) * 6.2831853;
         var d: f32;
-        if (ang <= s.radius.y) {
-            d = abs(length(q) - rr) - s.stroke;
+        if (ang <= radius.y) {
+            d = abs(length(q) - rr) - stroke;
         } else {
-            let e0 = vec2f(cos(s.radius.x), sin(s.radius.x)) * rr;
-            let e = s.radius.x + s.radius.y;
+            let e0 = vec2f(cos(radius.x), sin(radius.x)) * rr;
+            let e = radius.x + radius.y;
             let e1 = vec2f(cos(e), sin(e)) * rr;
-            d = min(length(q - e0), length(q - e1)) - s.stroke;
+            d = min(length(q - e0), length(q - e1)) - stroke;
         }
         cov = edge_aa(d);
         // The round cap before the start keeps the start color.
-        var at = clamp(ang / max(s.radius.y, 1e-3), 0.0, 1.0);
-        if (ang > s.radius.y && 6.2831853 - ang < ang - s.radius.y) {
+        var at = clamp(ang / max(radius.y, 1e-3), 0.0, 1.0);
+        if (ang > radius.y && 6.2831853 - ang < ang - radius.y) {
             at = 0.0;
         }
-        color = mix(s.color, s.color2, at);
+        color = mix(color, in.color2, at);
     } else {
-        let d = sd_squircle(p - center, half, s.radius, s.power).x;
-        if (s.stroke > 0.0) {
-            cov = edge_aa(abs(d + s.stroke * 0.5) - s.stroke * 0.5);
-        } else if (s.soft > 0.0) {
-            cov = 1.0 / (1.0 + exp(d / (s.soft * 0.42)));
+        let d = sd_squircle(p - center, half, radius, power).x;
+        if (stroke > 0.0) {
+            cov = edge_aa(abs(d + stroke * 0.5) - stroke * 0.5);
+        } else if (soft > 0.0) {
+            cov = 1.0 / (1.0 + exp(d / (soft * 0.42)));
         } else {
             cov = edge_aa(d);
         }
-        if (s.kind == IMAGE) {
-            let texels = abs(s.uv.zw - s.uv.xy) * vec2f(textureDimensions(image));
-            let ratio = texels / max(half * 2.0, vec2f(1.0));
-            let lod = max(log2(max(max(ratio.x, ratio.y), 0.001)), 0.0);
-            let t = textureSampleLevel(image, samp, in.t, lod);
-            color = vec4f(t.rgb * s.color.rgb, t.a * s.color.a);
+        if (kind == IMAGE) {
+            let t = textureSampleLevel(image, samp, in.t, in.uv_xy.x);
+            color = vec4f(t.rgb * color.rgb, t.a * color.a);
         } else {
-            let t = clamp(dot((p - s.rect.xy) / max(half * 2.0, vec2f(1.0)), s.uv.xy), 0.0, 1.0);
-            color = mix(s.color, s.color2, t);
+            let t = clamp(dot((p - s_rect.xy) / max(half * 2.0, vec2f(1.0)), in.uv_xy), 0.0, 1.0);
+            color = mix(color, in.color2, t);
         }
     }
 
-    let a = color.a * cov * clip_coverage(s.clip, p) * mask_coverage(s.mask, p);
+    let a = color.a * cov * clip_coverage(clip, p) * mask_coverage(mask, p);
     return vec4f(color.rgb * a, a);
 }
