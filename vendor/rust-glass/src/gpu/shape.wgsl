@@ -60,8 +60,19 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
         hi += e;
     }
     var o: VOut;
-    o.p = mix(lo, hi, c);
-    o.t = mix(s.uv.xy, s.uv.zw, c);
+    if (s.kind != LINE) {
+        let orig_lo = lo;
+        let orig_span = max(hi - orig_lo, vec2f(1e-5));
+        lo = max(lo, s.clip.xy);
+        hi = min(hi, s.clip.zw);
+        hi = max(hi, lo);
+        o.p = mix(lo, hi, c);
+        let frac = (o.p - orig_lo) / orig_span;
+        o.t = mix(s.uv.xy, s.uv.zw, frac);
+    } else {
+        o.p = mix(lo, hi, c);
+        o.t = mix(s.uv.xy, s.uv.zw, c);
+    }
     o.pos = to_ndc(o.p);
     o.rect = s.rect;
     o.color = s.color;
@@ -114,38 +125,12 @@ fn fs(in: VOut) -> @location(0) vec4f {
     let center = (s_rect.xy + s_rect.zw) * 0.5;
     let half = (s_rect.zw - s_rect.xy) * 0.5;
 
-    if (kind == HALF) {
-        let t = textureSampleLevel(image, samp, in.t, 0.0);
-        return t * clip_coverage(clip, p) * mask_coverage(mask, p);
-    }
     if (kind == LINE) {
         let a = s_rect.xy;
         let ab = s_rect.zw - a;
         let h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-5), 0.0, 1.0);
         let d = length(p - a - ab * h) - stroke;
         cov = edge_aa(d);
-    } else if (kind == ARC) {
-        // radius.x = start angle, radius.y = sweep, round caps
-        let q = p - center;
-        let rr = min(half.x, half.y) - stroke;
-        var ang = atan2(q.y, q.x) - radius.x;
-        ang = ang - floor(ang / 6.2831853) * 6.2831853;
-        var d: f32;
-        if (ang <= radius.y) {
-            d = abs(length(q) - rr) - stroke;
-        } else {
-            let e0 = vec2f(cos(radius.x), sin(radius.x)) * rr;
-            let e = radius.x + radius.y;
-            let e1 = vec2f(cos(e), sin(e)) * rr;
-            d = min(length(q - e0), length(q - e1)) - stroke;
-        }
-        cov = edge_aa(d);
-        // The round cap before the start keeps the start color.
-        var at = clamp(ang / max(radius.y, 1e-3), 0.0, 1.0);
-        if (ang > radius.y && 6.2831853 - ang < ang - radius.y) {
-            at = 0.0;
-        }
-        color = mix(color, in.color2, at);
     } else {
         let d = sd_squircle(p - center, half, radius, power).x;
         if (stroke > 0.0) {

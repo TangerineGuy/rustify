@@ -843,6 +843,8 @@ pub struct Renderer {
     full_redraw: bool,
     /// What was last handed to the GPU. See [`Self::submit`].
     submitted: Option<wgpu::SubmissionIndex>,
+    output_format: wgpu::TextureFormat,
+    wait_on_submit: bool,
     /// Draws the inside of large blurred glass at half resolution.
     half: bool,
     /// The quality asked for, and the automatic step.
@@ -1109,9 +1111,12 @@ impl Renderer {
             large: false,
         });
 
+        let wait_on_submit = cfg!(target_os = "android") && gpu.adapter.get_info().name.contains("Mali");
         let mut r = Self {
             device,
             queue,
+            output_format: output,
+            wait_on_submit,
             shape_pipe,
             glass_pipe,
             half_pipe,
@@ -1371,12 +1376,11 @@ impl Renderer {
         log::debug!("glyph atlas grown to {size} x {size}");
     }
 
-    /// Hands `commands` to the GPU. On Android the work handed over before must
-    /// be done first: on a Mali phone at 120 Hz, a frame queued while the GPU
-    /// still draws the one before now and then stalls both for over 100 ms. The
-    /// CPU still prepares a frame while the GPU draws the last.
+    /// Hands `commands` to the GPU. On Mali phones at 120 Hz, waiting on the
+    /// previous submission avoids driver stalls; other Android GPUs (like
+    /// Adreno) pipeline frames asynchronously without blocking the CPU.
     fn submit(&mut self, commands: wgpu::CommandBuffer) {
-        if cfg!(target_os = "android")
+        if self.wait_on_submit
             && let Some(last) = self.submitted.take()
         {
             let done = wgpu::PollType::Wait { submission_index: Some(last), timeout: Some(FRAME_WAIT) };
@@ -1875,7 +1879,13 @@ impl Renderer {
         }
         let t = self.targets.as_ref().unwrap();
         let size = [w as f32, h as f32];
-        let tex_size = [t.tex.0 as f32, t.tex.1 as f32];
+        let direct = !nothing
+            && whole
+            && data.glasses.is_empty()
+            && plan.passes.len() == 1
+            && self.corner <= 0.0
+            && self.output_format == SCENE_FORMAT;
+        let tex_size = if direct { size } else { [t.tex.0 as f32, t.tex.1 as f32] };
         q.write_buffer(
             &self.globals,
             0,
@@ -1921,11 +1931,13 @@ impl Renderer {
             quality: Quality::from_step(self.quality_step()),
         };
         // Everything is drawn inside the changed area only.
+        let limit_x = if direct { w } else { t.tex.0 };
+        let limit_y = if direct { h } else { t.tex.1 };
         let scissor = {
-            let x0 = (area.x0.max(0.0) as u32).min(t.tex.0);
-            let y0 = (area.y0.max(0.0) as u32).min(t.tex.1);
-            let x1 = (area.x1.max(0.0).ceil() as u32).min(t.tex.0);
-            let y1 = (area.y1.max(0.0).ceil() as u32).min(t.tex.1);
+            let x0 = (area.x0.max(0.0) as u32).min(limit_x);
+            let y0 = (area.y0.max(0.0) as u32).min(limit_y);
+            let x1 = (area.x1.max(0.0).ceil() as u32).min(limit_x);
+            let y1 = (area.y1.max(0.0).ceil() as u32).min(limit_y);
             (x0, y0, x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1))
         };
 
@@ -2046,9 +2058,9 @@ impl Renderer {
                 wgpu::LoadOp::Load
             };
             let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scene"),
+                label: Some(if direct { "direct" } else { "scene" }),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &t.scene_view,
+                    view: if direct { target } else { &t.scene_view },
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
@@ -2057,7 +2069,7 @@ impl Renderer {
                     (Some(tm), 0) => Some(wgpu::RenderPassTimestampWrites {
                         query_set: &tm.set,
                         beginning_of_pass_write_index: Some(0),
-                        end_of_pass_write_index: None,
+                        end_of_pass_write_index: direct.then_some(1),
                     }),
                     _ => None,
                 },
@@ -2120,7 +2132,9 @@ impl Renderer {
             }
         }
 
-        {
+        if direct {
+            self.damage.valid = false;
+        } else {
             let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("present"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
