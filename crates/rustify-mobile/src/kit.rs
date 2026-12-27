@@ -6,11 +6,15 @@ use std::rc::Rc;
 use rust_glass::accessibility::Role;
 use rust_glass::prelude::*;
 
-pub const WHITE: Color = Color::hex(0xfaf9ff);
-pub const MUTED: Color = Color::hex(0xc4c2d6);
-pub const ACCENT: Color = Color::hex(0xc0adff);
-pub const INK: Color = Color::hex(0x1b1033);
+pub const WHITE: Color = Color::hex(0xffffff);
+pub const MUTED: Color = Color::hex(0xb3b3b3);
+pub const ACCENT: Color = Color::hex(0x1ed760);
+pub const INK: Color = Color::hex(0x121212);
 pub const PINK: Color = Color::hex(0xff83ac);
+
+/// Solid Spotify-style surfaces. No gradients or translucent plates.
+pub const SURFACE: Color = Color::hex(0x181818);
+pub const SURFACE_PRESSED: Color = Color::hex(0x282828);
 
 /// The smallest thing a finger can be asked to hit.
 pub const TOUCH: f32 = 44.0;
@@ -115,7 +119,7 @@ pub fn icon_button(
         p.fill(
             Rect::from_center_size(a.center(), Vec2::splat(a.width().min(a.height()))),
             Corner::Capsule,
-            Color::white(0.12 * down),
+            SURFACE_PRESSED,
         );
     }
     p.icon(a.center(), size * (1.0 - 0.1 * down), icon, color);
@@ -152,14 +156,7 @@ pub fn play_button(ui: &mut Ui, key: impl Hash, a: Rect, playing: bool) -> bool 
     let (tapped, down) = tap(ui, key, a, if playing { "Pause" } else { "Play" });
     let b = a.shrink(3.0 * down);
     let mut p = ui.painter();
-    p.shadow(b, Corner::Capsule, 14.0, Color::black(0.3));
-    p.gradient(
-        b,
-        Corner::Capsule,
-        WHITE,
-        Color::hex(0xdacfff),
-        vec2(0.25, 1.0),
-    );
+    p.fill(b, Corner::Capsule, ACCENT);
     p.icon(
         a.center(),
         b.width() * 0.46,
@@ -172,16 +169,14 @@ pub fn play_button(ui: &mut Ui, key: impl Hash, a: Rect, playing: bool) -> bool 
 /// One choice in a line of choices, as wide as `a`. The chosen one is filled.
 pub fn chip(ui: &mut Ui, key: impl Hash, a: Rect, label: &str, on: bool) -> bool {
     let (tapped, down) = tap(ui, key, a, label);
-    // The target is taller than the pill that is drawn.
     let b = a.shrink2(vec2(0.0, 4.0)).shrink(1.5 * down);
     let t = ui
         .ctx
         .animate_bool(ui.make_id(("chip", label)), on, Tuning::SNAP);
-    ui.painter()
-        .fill(b, Corner::Capsule, Color::white(0.11).lerp(WHITE, t));
-    ui.painter()
-        .stroke(b, Corner::Capsule, 1.0, Color::white(0.12 * (1.0 - t)));
-    centered(ui, b, label, 14.0, Weight::Semibold, WHITE.lerp(INK, t));
+    let fill = SURFACE.lerp(ACCENT, t);
+    let text_color = WHITE.lerp(INK, t);
+    ui.painter().fill(b, Corner::Capsule, fill);
+    centered(ui, b, label, 14.0, Weight::Semibold, text_color);
     tapped
 }
 
@@ -202,22 +197,15 @@ pub fn chips(ui: &mut Ui, labels: &[&str], on: usize) -> Option<usize> {
 
 /// The flat plate under cards and rows, as on desktop.
 pub fn plate(ui: &mut Ui, a: Rect, radius: f32, down: f32) {
-    let mut p = ui.painter();
-    p.gradient(
-        a,
-        radius,
-        Color::white(0.11 + 0.08 * down),
-        Color::white(0.06 + 0.07 * down),
-        vec2(0.4, 1.0),
-    );
-    p.stroke(a, radius, 1.0, Color::white(0.10));
+    let fill = SURFACE.lerp(SURFACE_PRESSED, down.clamp(0.0, 1.0));
+    ui.painter().fill(a, radius, fill);
 }
 
 /// The five bars that mark what plays. They stand still while paused.
 pub fn bars(ui: &mut Ui, mid: Vec2, size: f32, playing: bool) {
     if playing {
         ui.ctx
-            .request_repaint_after(std::time::Duration::from_millis(66));
+            .request_repaint_after(std::time::Duration::from_millis(33));
     }
     let time = (ui.ctx.time % 3600.0) as f32;
     let mut p = ui.painter();
